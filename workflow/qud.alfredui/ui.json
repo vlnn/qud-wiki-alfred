@@ -1,0 +1,450 @@
+{
+  "bundleid": "com.qudwiki.alfred.browser",
+  "log": {
+    "level": "warning",
+    "internal": true
+  },
+  "variablesconfig": {
+    "query": {
+      "src": "args[0]",
+      "default": ""
+    },
+    "wiki_api": {
+      "src": "variable",
+      "default": "https://wiki.cavesofqud.com/api.php",
+      "scriptenv": true
+    },
+    "refresh_days": {
+      "src": "variable",
+      "default": "7",
+      "scriptenv": true
+    }
+  },
+  "window": {
+    "title": "Caves of Qud Wiki",
+    "size": {
+      "height": 580
+    },
+    "minsize": {
+      "height": 320
+    },
+    "padding": 0,
+    "root": {
+      "type": "view",
+      "layout": "border",
+      "events": [
+        {
+          "triggers": "launched",
+          "action": [
+            {
+              "type": "script",
+              "src": "scripts/qud",
+              "args": [
+                "launch",
+                "{var:query}"
+              ],
+              "async": true
+            },
+            {
+              "type": "script",
+              "src": "scripts/qud",
+              "args": [
+                "resume",
+                "{var:query}"
+              ],
+              "async": true
+            }
+          ]
+        }
+      ],
+      "shortcuts": [
+        {
+          "shortcut": "↑",
+          "action": {
+            "type": "function",
+            "src": "results",
+            "args": "selectprevious"
+          }
+        },
+        {
+          "shortcut": "↓",
+          "action": {
+            "type": "function",
+            "src": "results",
+            "args": "selectnext"
+          }
+        },
+        {
+          "shortcut": "→",
+          "action": {
+            "type": "script",
+            "src": "scripts/qud",
+            "args": [
+              "forward",
+              "{value:results.selected.uid}"
+            ],
+            "async": true
+          }
+        },
+        {
+          "shortcut": "←",
+          "action": {
+            "type": "script",
+            "src": "scripts/qud",
+            "args": [
+              "back"
+            ],
+            "async": true
+          }
+        },
+        {
+          "shortcut": "⌘↩",
+          "action": "{file:actions/open-selected.json}"
+        },
+        {
+          "shortcut": "⌥↩",
+          "action": "{file:actions/copy-selected.json}"
+        },
+        {
+          "shortcut": "⌘R",
+          "action": "{file:actions/refresh.json}"
+        }
+      ],
+      "components": [
+        {
+          "constraints": {
+            "region": "top"
+          },
+          "type": "view",
+          "layout": "border",
+          "padding": 12,
+          "spacing": 6,
+          "components": [
+            {
+              "constraints": {
+                "region": "left",
+                "position": "centre",
+                "size": {
+                  "width": 22,
+                  "height": 22
+                }
+              },
+              "type": "imageview",
+              "contenttintcolour": "secondaryLabelColor",
+              "image": {
+                "type": "symbol",
+                "src": "book.closed",
+                "size": {
+                  "width": 20
+                }
+              },
+              "accessibility": {
+                "label": "Wiki"
+              }
+            },
+            {
+              "constraints": {
+                "region": "centre",
+                "position": "centre",
+                "stretch": "horizontal"
+              },
+              "id": "search",
+              "type": "textfield",
+              "text": "{var:query}",
+              "placeholder": "Search the Caves of Qud wiki, or filter this page's links",
+              "focus": true,
+              "bordered": false,
+              "focusring": false,
+              "background": null,
+              "font": {
+                "size": 22,
+                "weight": "light"
+              },
+              "textinsets": {
+                "horizontal": 0,
+                "vertical": 0
+              },
+              "accessibility": {
+                "label": "Search",
+                "help": "Type a few letters of a page title."
+              },
+              "events": [
+                {
+                  "triggers": "changed",
+                  "action": {
+                    "type": "script",
+                    "src": "scripts/qud",
+                    "args": [
+                      "search",
+                      "{value:self.text}"
+                    ],
+                    "async": true
+                  }
+                },
+                {
+                  "triggers": "typingstopped",
+                  "action": {
+                    "type": "script",
+                    "src": "scripts/qud",
+                    "args": [
+                      "settle",
+                      "{value:self.text}"
+                    ],
+                    "async": true
+                  }
+                },
+                {
+                  "triggers": "actioned",
+                  "action": {
+                    "type": "script",
+                    "src": "scripts/qud",
+                    "args": [
+                      "open",
+                      "{value:results.selected.uid}"
+                    ],
+                    "async": true
+                  }
+                }
+              ]
+            },
+            {
+              "constraints": {
+                "region": "bottom",
+                "position": "left",
+                "stretch": "horizontal"
+              },
+              "id": "trail",
+              "type": "label",
+              "text": "All pages",
+              "linebreak": "truncatehead",
+              "colour": "secondaryLabelColor",
+              "font": {
+                "size": 11
+              },
+              "accessibility": {
+                "label": "Trail"
+              }
+            }
+          ]
+        },
+        {
+          "constraints": {
+            "region": "centre"
+          },
+          "type": "view",
+          "layout": "border",
+          "components": [
+            {
+              "constraints": {
+                "region": "left",
+                "size": {
+                  "width": 270
+                }
+              },
+              "id": "results",
+              "type": "dataview",
+              "padding": 6,
+              "placeholder": "Loading the page index…",
+              "behaviour": {
+                "selection": {
+                  "wrap": "vertical"
+                }
+              },
+              "events": [
+                {
+                  "triggers": "changed",
+                  "action": {
+                    "type": "script",
+                    "src": "scripts/qud",
+                    "args": [
+                      "preview",
+                      "{value:self.selected.uid}"
+                    ],
+                    "async": true
+                  }
+                }
+              ],
+              "data": {
+                "type": "basic",
+                "src": []
+              },
+              "cell": {
+                "height": 30,
+                "init": {
+                  "row.background": null,
+                  "title.colour": "labelColor",
+                  "kind.colour": "tertiaryLabelColor"
+                },
+                "selected": {
+                  "row.background": "alfredSelectedResultBackgroundColor",
+                  "title.colour": "alfredSelectedResultTextColor",
+                  "kind.colour": "alfredSelectedResultTextColor"
+                },
+                "root": {
+                  "id": "row",
+                  "type": "view",
+                  "layout": "border",
+                  "padding": 6,
+                  "spacing": 8,
+                  "cornerradius": 6,
+                  "events": [
+                    {
+                      "triggers": "doubleclicked",
+                      "action": {
+                        "type": "script",
+                        "src": "scripts/qud",
+                        "args": [
+                          "open",
+                          "{data:uid}"
+                        ],
+                        "async": true
+                      }
+                    }
+                  ],
+                  "components": [
+                    {
+                      "constraints": {
+                        "region": "centre",
+                        "position": "left",
+                        "stretch": "horizontal"
+                      },
+                      "id": "title",
+                      "type": "label",
+                      "linebreak": "truncatetail",
+                      "font": {
+                        "size": 14
+                      }
+                    },
+                    {
+                      "constraints": {
+                        "region": "right",
+                        "position": "centre"
+                      },
+                      "id": "kind",
+                      "type": "label",
+                      "font": {
+                        "size": 10
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "constraints": {
+                "region": "centre"
+              },
+              "type": "view",
+              "layout": "stack",
+              "components": [
+                {
+                  "constraints": {
+                    "position": "centre"
+                  },
+                  "id": "hint",
+                  "type": "label",
+                  "text": "The selected page shows here",
+                  "colour": "tertiaryLabelColor",
+                  "textalign": "centre"
+                },
+                {
+                  "constraints": {
+                    "size": {
+                      "width": 360,
+                      "height": 420
+                    }
+                  },
+                  "id": "probe",
+                  "type": "webkitview",
+                  "opacity": 0,
+                  "accessibility": {
+                    "label": "Measuring view"
+                  },
+                  "events": [
+                    {
+                      "triggers": "changed",
+                      "action": {
+                        "type": "script",
+                        "src": "scripts/qud",
+                        "args": [
+                          "measure",
+                          "{value:self.src}"
+                        ],
+                        "async": true
+                      }
+                    }
+                  ]
+                },
+                {
+                  "constraints": {
+                    "size": {
+                      "width": 360,
+                      "height": 420
+                    }
+                  },
+                  "id": "preview",
+                  "type": "webkitview",
+                  "opacity": 0,
+                  "openlinksexternally": "^https?://(?!wiki\\.cavesofqud\\.com/).*$",
+                  "events": [
+                    {
+                      "triggers": "changed",
+                      "action": {
+                        "type": "script",
+                        "src": "scripts/qud",
+                        "args": [
+                          "follow",
+                          "{value:self.src}"
+                        ],
+                        "async": true
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "constraints": {
+            "region": "bottom"
+          },
+          "type": "view",
+          "layout": "border",
+          "padding": 8,
+          "spacing": 12,
+          "components": [
+            {
+              "constraints": {
+                "region": "left",
+                "position": "left"
+              },
+              "type": "label",
+              "text": "↩ → Read   ← Back   ⌘↩ Browser   ⌥↩ Copy link   ⌘R Reindex",
+              "colour": "secondaryLabelColor",
+              "font": {
+                "size": 11
+              }
+            },
+            {
+              "constraints": {
+                "region": "centre",
+                "position": "right",
+                "stretch": "horizontal"
+              },
+              "id": "status",
+              "type": "label",
+              "text": "",
+              "textalign": "right",
+              "linebreak": "truncatetail",
+              "colour": "tertiaryLabelColor",
+              "font": {
+                "size": 11
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

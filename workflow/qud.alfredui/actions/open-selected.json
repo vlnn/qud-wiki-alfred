@@ -1,0 +1,8 @@
+{
+  "type": "json",
+  "variables": { "open_url": "{value:results.selected.url}" },
+  "src": {
+    "open": { "type": "url", "src": "{var:open_url}" },
+    "finish": {}
+  }
+}

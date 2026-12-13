@@ -1,0 +1,66 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The commit of the Alfred UI checker this workflow is checked against.
+  ALFRED_UI_CHECKER_COMMIT: 568838517f2ab5597d047f01408bcd24ff52d734
+
+jobs:
+  test:
+    name: Tests on Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.9 is what macOS ships as /usr/bin/python3; 3.13 is the development default.
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v8.0.0
+      - name: Run the tests
+        run: uv run --locked --python ${{ matrix.python }} pytest
+
+  build:
+    name: Build the workflow
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v8.0.0
+      - name: Build the .alfredworkflow
+        run: uv run --locked python build.py
+      - name: Check the Alfred UI bundle
+        run: |
+          git clone --quiet https://github.com/Hemmingsson/alfred-ui-skill "$RUNNER_TEMP/alfred-ui-skill"
+          git -C "$RUNNER_TEMP/alfred-ui-skill" checkout --quiet "$ALFRED_UI_CHECKER_COMMIT"
+          python3 "$RUNNER_TEMP/alfred-ui-skill/skills/alfred-ui/scripts/check_ui.py" workflow
+      - name: Keep the build as a run artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: caves-of-qud-wiki-alfredworkflow
+          path: dist/*.alfredworkflow
+          if-no-files-found: error
+      - name: Attach the build to the release of this version
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(uv run --locked python -c 'import build; print(build.version())')"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/*.alfredworkflow --clobber
+          else
+            gh release create "$tag" dist/*.alfredworkflow --target "$GITHUB_SHA" --title "$tag" --generate-notes
+          fi

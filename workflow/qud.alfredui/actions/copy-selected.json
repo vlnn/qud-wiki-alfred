@@ -1,0 +1,8 @@
+{
+  "type": "json",
+  "variables": { "copy_url": "{value:results.selected.url}" },
+  "src": {
+    "copy": { "type": "text", "src": "{var:copy_url}" },
+    "finish": {}
+  }
+}

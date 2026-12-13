@@ -1,0 +1,12 @@
+#!/bin/sh
+# Alfred runs scripts with a minimal PATH, so look for Python 3 in the usual places.
+bundle=$(cd "$(dirname "$0")/.." && pwd)
+for python in /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+  [ -x "$python" ] || continue
+  # On macOS /usr/bin/python3 is a stub until the Command Line Tools are installed.
+  if [ "$python" = /usr/bin/python3 ] && [ -x /usr/bin/xcode-select ] && ! /usr/bin/xcode-select -p >/dev/null 2>&1; then
+    continue
+  fi
+  exec "$python" -I "$bundle/lib/run.py" "$@"
+done
+printf '%s' '{"update":{"ids":{"results":{"placeholder":"Python 3 is missing. Run xcode-select --install or brew install python, then reopen."},"status":{"text":"Python 3 not found"}}}}'

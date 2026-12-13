@@ -1,0 +1,75 @@
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from qudwiki import actions, cli, layout
+
+BUNDLE = Path(__file__).resolve().parent.parent / "workflow" / "qud.alfredui"
+FILES = [BUNDLE / "ui.json", *sorted((BUNDLE / "actions").glob("*.json"))]
+TEXTS = [path.read_text(encoding="utf-8") for path in FILES]
+UI = json.loads(TEXTS[0])
+
+
+def nodes(tree):
+    if isinstance(tree, dict):
+        yield tree
+        for value in tree.values():
+            yield from nodes(value)
+    elif isinstance(tree, list):
+        for item in tree:
+            yield from nodes(item)
+
+
+EVERY_NODE = [node for text in TEXTS for node in nodes(json.loads(text))]
+IDS = [node["id"] for node in nodes(UI) if "id" in node]
+SCRIPT_ACTIONS = [node for node in EVERY_NODE if node.get("type") == "script"]
+CALLED_COMMANDS = {action["args"][0] for action in SCRIPT_ACTIONS}
+
+
+def test_component_ids_are_unique():
+    assert len(IDS) == len(set(IDS)), "every component id in ui.json should be unique"
+
+
+@pytest.mark.parametrize(
+    "component",
+    [actions.RESULTS, actions.PREVIEW, actions.PROBE, actions.HINT, actions.STATUS, actions.SEARCH, actions.TRAIL],
+)
+def test_every_component_the_scripts_update_exists(component):
+    assert component in IDS, f"ui.json should contain the {component!r} component the scripts update"
+
+
+@pytest.mark.parametrize("cell", ["title", "kind"])
+def test_row_keys_match_cell_components(cell):
+    assert cell in IDS, f"ui.json should contain the {cell!r} cell that rows fill"
+
+
+def test_window_opens_at_the_height_the_scripts_assume():
+    assert UI["window"]["size"]["height"] == layout.BASE_HEIGHT, "ui.json and layout.BASE_HEIGHT should agree on the base window height"
+
+
+def test_every_script_action_names_a_known_command():
+    unknown = CALLED_COMMANDS - set(cli.COMMANDS)
+    assert not unknown, f"the window should only call known commands, not {unknown}"
+
+
+def test_every_interactive_command_is_wired_to_the_window():
+    unwired = set(cli.COMMANDS) - CALLED_COMMANDS
+    assert unwired == {"refresh-quietly"}, "every command except the background refresh should be reachable from the window"
+
+
+def test_script_actions_run_the_launcher_in_the_background():
+    assert SCRIPT_ACTIONS, "the window should run script actions"
+    assert all(action["src"] == "scripts/qud" and action["async"] is True for action in SCRIPT_ACTIONS), "script actions should run the launcher asynchronously"
+
+
+def test_launcher_is_executable():
+    assert (BUNDLE / "scripts" / "qud").stat().st_mode & 0o111, "the launcher script should be executable"
+
+
+def test_every_variable_placeholder_has_a_source():
+    used = set(re.findall(r"\{var:([a-z_]+)\}", "".join(TEXTS)))
+    set_by_actions = {name for node in EVERY_NODE for name in node.get("variables", {})}
+    undeclared = used - set(UI["variablesconfig"]) - set_by_actions
+    assert not undeclared, f"every {{var:}} placeholder should have a declared source, unlike {undeclared}"

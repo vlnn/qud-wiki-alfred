@@ -1,0 +1,12 @@
+[
+  {
+    "type": "json",
+    "src": { "update": { "ids": { "status": { "text": "Refreshing the page index…" } } } }
+  },
+  {
+    "type": "script",
+    "src": "scripts/qud",
+    "args": ["refresh"],
+    "async": true
+  }
+]
