@@ -2,12 +2,13 @@ import pytest
 
 from qudwiki import pages
 from qudwiki.pages import Page, PageIndex
+from qudwiki.sites import Site
 
 DAY = 86400
 
 
 def test_save_then_load_round_trips(tmp_path):
-    index = PageIndex((Page("Snapjaw"), Page("AV", is_redirect=True)), fetched_at=1000.0)
+    index = PageIndex((Page("Snapjaw"), Page("AV", is_redirect=True)), fetched_at=1000.0, site=Site("Balatro Wiki", "https://balatrowiki.org", "/w/$1"))
     pages.save(tmp_path / "cache", index)
     assert pages.load(tmp_path / "cache") == index, "load should return what save stored"
 
@@ -16,7 +17,7 @@ def test_load_returns_none_without_index(tmp_path):
     assert pages.load(tmp_path) is None, "load should return None when no index was saved"
 
 
-@pytest.mark.parametrize("content", ["", "{not json", '{"fetched_at": 1}', "[]"])
+@pytest.mark.parametrize("content", ["", "{not json", '{"fetched_at": 1}', "[]", '{"fetched_at": 1, "articles": [], "redirects": []}'])
 def test_load_returns_none_for_damaged_index(tmp_path, content):
     (tmp_path / pages.INDEX_FILE).write_text(content)
     assert pages.load(tmp_path) is None, f"load should ignore a damaged index file ({content!r})"

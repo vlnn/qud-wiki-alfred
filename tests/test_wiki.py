@@ -4,27 +4,10 @@ from urllib.parse import quote
 
 import pytest
 
-from qudwiki import wiki
+from qudwiki import sites, wiki
 from qudwiki.pages import Page
 
 API = "https://wiki.example/api.php"
-
-
-@pytest.mark.parametrize(
-    "title, expected",
-    [
-        ("Snapjaw", "https://wiki.cavesofqud.com/wiki/Snapjaw"),
-        ("Snapjaw scavenger", "https://wiki.cavesofqud.com/wiki/Snapjaw_scavenger"),
-        ("Chavvah, Tree of Life", "https://wiki.cavesofqud.com/wiki/Chavvah,_Tree_of_Life"),
-        ("Modding:Tiles/Colors", "https://wiki.cavesofqud.com/wiki/Modding:Tiles/Colors"),
-        ("Ptoh's star", "https://wiki.cavesofqud.com/wiki/Ptoh%27s_star"),
-        ("What is Qud?", "https://wiki.cavesofqud.com/wiki/What_is_Qud%3F"),
-        ("Bey Lah & co", "https://wiki.cavesofqud.com/wiki/Bey_Lah_%26_co"),
-        ("Märchen", "https://wiki.cavesofqud.com/wiki/M%C3%A4rchen"),
-    ],
-)
-def test_page_url_follows_mediawiki_article_paths(title, expected):
-    assert wiki.page_url(title) == expected, f"page_url({title!r}) should be {expected}"
 
 
 def curl_result(returncode=0, stdout="{}", stderr=""):
@@ -131,45 +114,6 @@ def test_hop_title_ignores_other_addresses(url):
     assert wiki.hop_title(API, url) is None, f"{url!r} should not be read as a hop link"
 
 
-@pytest.mark.parametrize(
-    "href, expected",
-    [
-        ("/wiki/Joppa", "Joppa"),
-        ("/wiki/Six_Day_Stilt#History", "Six Day Stilt"),
-        ("/wiki/Chavvah,_Tree_of_Life", "Chavvah, Tree of Life"),
-        ("https://wiki.cavesofqud.com/wiki/M%C3%A4rchen", "Märchen"),
-        ("/wiki/Modding:Tiles", "Modding:Tiles"),
-        ("/wiki/File:Snapjaw.png", None),
-        ("/wiki/Category:Creatures", None),
-        ("/wiki/Special:Random", None),
-        ("/wiki/Template_talk:Infobox", None),
-        ("/index.php?title=Joppa&action=edit", None),
-        ("#Inventory", None),
-        ("https://example.com/wiki/Joppa", None),
-        ("/wiki/", None),
-        ("", None),
-    ],
-)
-def test_linked_title_recognises_article_links(href, expected):
-    assert wiki.linked_title(href) == expected, f"linked_title({href!r}) should be {expected!r}"
-
-
-@pytest.mark.parametrize(
-    "href, expected",
-    [
-        ("https://example.com/", True),
-        ("http://example.com/x", True),
-        ("//example.com/x", True),
-        ("https://wiki.cavesofqud.com/wiki/File:X.png", False),
-        ("/wiki/Joppa", False),
-        ("#x", False),
-        ("mailto:a@example.com", False),
-    ],
-)
-def test_is_external_spots_other_sites(href, expected):
-    assert wiki.is_external(href) is expected, f"is_external({href!r}) should be {expected}"
-
-
 def measured_url(**fields):
     query = {"measured": "Six Day Stilt", "width": "432", "pane": "478", "body": "612", **fields}
     return wiki.measuring_base(API) + "".join(f"&{name}={quote(value)}" for name, value in query.items())
@@ -199,3 +143,18 @@ def test_measuring_base_loads_a_blank_page():
 )
 def test_measurement_ignores_other_addresses(url, reason):
     assert wiki.measurement(API, url) is None, f"measurement should ignore {reason}"
+
+
+def test_site_info_asks_the_api_about_the_wiki(mocker):
+    general = {"sitename": "Balatro Wiki", "server": "https://balatrowiki.org", "articlepath": "/w/$1"}
+    fetch = mocker.patch("qudwiki.wiki.fetch_json", return_value={"query": {"general": general}})
+    expected = sites.Site("Balatro Wiki", "https://balatrowiki.org", "/w/$1")
+    assert wiki.site_info("https://balatrowiki.org/api.php") == expected, "site_info should read the wiki's name, address and article path"
+    url = fetch.call_args.args[0]
+    assert url.startswith("https://balatrowiki.org/api.php?"), "site_info should query the configured API endpoint"
+    assert "meta=siteinfo" in url and "siprop=general" in url, "site_info should ask for the general site information"
+
+
+def test_site_info_falls_back_when_the_api_says_nothing(mocker):
+    mocker.patch("qudwiki.wiki.fetch_json", return_value={"batchcomplete": True})
+    assert wiki.site_info(API) == sites.Site("wiki.example", "https://wiki.example", "/wiki/$1"), "site_info should assume the usual layout when the API gives no details"

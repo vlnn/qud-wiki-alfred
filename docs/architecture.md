@@ -1,7 +1,13 @@
 # Architecture
 
-The workflow has two objects: a Keyword and an Alfred UI object that opens
-`workflow/qud.alfredui`. Everything else happens inside that bundle.
+The workflow has three objects. A Script Filter lists matching pages in Alfred's bar as you
+type. `↩` on a row passes the typed text, and the picked title as the workflow variable
+`picked`, to an Alfred UI object that opens `workflow/qud.alfredui`. `⌘↩` passes the page
+address to an Open URL object instead.
+
+The Script Filter and the window run the same launcher, so both rank pages with the same code:
+`scripts/qud filter <text>` prints Script Filter rows, and every other command prints an
+action for the window.
 
 ## The loop
 
@@ -13,8 +19,8 @@ JSON action or nothing, and always exits 0; errors are shown in the window inste
 
 | Window event | Command | What it prints |
 |---|---|---|
-| Window opened | `launch <query>` | The list: a fresh search, or the place you left. Builds the title index on first run. |
-| Window opened | `resume <query>` | The page for the selected row. |
+| Window opened | `launch <query> <picked>` | The list: a fresh search with the picked row selected, or the place you left. Builds the title index on first run. |
+| Window opened | `resume <query> <picked>` | The page for the selected row. |
 | Search text changed | `search <text>` | The list for that text. |
 | Typing paused | `settle <text>` | The page for the first row. |
 | `↩` in the search field, double-click on a row | `open <title>` | A walk into the page: list, trail, cleared search text, page. |
@@ -34,7 +40,8 @@ is not wired to the window, or if a script updates a component id the window lac
 | Module | Responsibility |
 |---|---|
 | `fuzzy` | Scores a query against titles: subsequence matching with bonuses for word starts and consecutive letters, free jumps to later word starts so initials rank well. |
-| `wiki` | The MediaWiki API (`allpages`, `parse`) through curl, page URLs, and the two special addresses described below. |
+| `wiki` | The MediaWiki API (`siteinfo`, `allpages`, `parse`) through curl, and the two special addresses described below. |
+| `sites` | What is known about the wiki being read: its name, address and article path, and from those its page URLs and which links count as its own pages. |
 | `pages` | The title index and its cache file. |
 | `reader` | Turns a page's HTML into plain content and collects its wiki links. |
 | `rendered` | Caches cleaned pages and their measured heights. |
@@ -43,6 +50,7 @@ is not wired to the window, or if a script updates a component id the window lac
 | `layout` | The window height rule and what is known about the pane's size. |
 | `session` | The latest-wins guard. |
 | `actions` | Builds the JSON actions. |
+| `bar` | Builds the Script Filter rows for Alfred's bar. |
 | `cli` | The commands. |
 
 ## Three mechanisms worth knowing
@@ -64,7 +72,8 @@ change of its address. Wiki links in a cleaned page are therefore rewritten to
 click shows a blank page for a moment instead of the full wiki page, the web view reports the
 new address, and `follow` reads the title from it and prints the walk. `follow` only accepts
 titles the page in the pane really links to, so a stale address can never start a walk. Links
-to other sites are left alone and open in the browser; file, category and missing-page links
+to other sites are left alone and open in the browser (the pane sends out every address that
+lacks `format=none`, whatever the wiki's host); file, category and missing-page links
 become plain text.
 
 ### Measuring a page without disturbing it
@@ -93,16 +102,17 @@ attributes. It drops scripts, styles, forms and media; elements hidden with inli
 
 ## Cache files
 
-All state lives in Alfred's cache folder for the workflow.
+All state lives in Alfred's cache folder for the workflow, in one folder per API endpoint
+(`wikis/<host>-<hash>/`), so several wikis never mix.
 
 | File | Content |
 |---|---|
-| `pages.json` | The title index and when it was fetched. |
+| `pages.json` | The title index, when it was fetched, and the site information the wiki reported. |
 | `session.json`, `preview.json` | Latest-wins tokens with the current search text and selected row. |
 | `trail.json` | The path walked. |
 | `layout.json` | The window height last set and the measured pane size. |
 | `rendered/<hash>.json`, `.size` | A cleaned page with its links, and its measured height. Cleared when the index is rebuilt. |
-| `pycache/` | Compiled Python modules. |
+| `pycache/` (shared) | Compiled Python modules. |
 
 ## Testing
 

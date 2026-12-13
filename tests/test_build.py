@@ -9,6 +9,8 @@ import pytest
 pytest.importorskip("tomllib", reason="build.py needs Python 3.11 or newer")
 
 import build  # noqa: E402
+from qudwiki import bar, sites  # noqa: E402
+from qudwiki.pages import Page  # noqa: E402
 
 UPPERCASE_UUID = re.compile(r"^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$")
 UI = json.loads((build.WORKFLOW / "qud.alfredui" / "ui.json").read_text(encoding="utf-8"))
@@ -55,8 +57,9 @@ def test_keyword_default_is_long_enough(manifest):
 
 def test_user_configuration_feeds_every_workflow_variable_the_window_reads(manifest):
     configured = {field["variable"] for field in manifest["userconfigurationconfig"]}
+    set_by_bar_rows = set(bar.match_item(Page("Joppa"), "jo", sites.QUD)["variables"])
     wanted = {name for name, source in UI["variablesconfig"].items() if source["src"] == "variable"}
-    assert wanted <= configured, "every workflow variable the window imports should be in User Configuration"
+    assert wanted <= configured | set_by_bar_rows, "every workflow variable the window imports should come from User Configuration or a Script Filter row"
 
 
 def test_ui_object_points_at_the_bundle(manifest):
@@ -77,3 +80,26 @@ def test_package_leaves_out_caches_and_hidden_files(package):
         names = archive.namelist()
     unwanted = [name for name in names if "__pycache__" in name or name.endswith(".pyc") or Path(name).name.startswith(".")]
     assert not unwanted, f"the package should not contain {unwanted}"
+
+
+def objects_of(manifest, kind):
+    return [item for item in manifest["objects"] if item["type"].endswith(kind)]
+
+
+def test_script_filter_runs_the_filter_command_live(manifest):
+    (script_filter,) = objects_of(manifest, "scriptfilter")
+    config = script_filter["config"]
+    assert config["script"] == './qud.alfredui/scripts/qud filter "${1}"', "the Script Filter should run the launcher's filter command"
+    assert config["keyword"] == "{var:keyword}", "the Script Filter should use the configured keyword"
+    assert config["alfredfiltersresults"] is False, "the script, not Alfred, should rank the rows"
+    assert config["argumenttype"] == 1, "the argument should be optional so that the bare keyword works"
+    assert config["scriptargtype"] == 1, "the typed text should arrive as an argument"
+
+
+def test_return_opens_the_window_and_command_return_opens_the_browser(manifest):
+    (script_filter,) = objects_of(manifest, "scriptfilter")
+    (window,) = objects_of(manifest, "alfredui")
+    (browser,) = objects_of(manifest, "openurl")
+    routes = {link["modifiers"]: link["destinationuid"] for link in manifest["connections"][script_filter["uid"]]}
+    assert routes == {0: window["uid"], build.COMMAND_KEY: browser["uid"]}, "↩ should open the window and ⌘↩ the browser"
+    assert browser["config"]["url"] == "{query}", "the browser object should open the address it is given"

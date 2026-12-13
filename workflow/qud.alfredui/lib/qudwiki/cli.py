@@ -2,22 +2,26 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 import traceback
+from hashlib import sha1
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
-from qudwiki import actions, layout, pages, places, reader, rendered, session, trail, wiki
+from qudwiki import actions, bar, layout, pages, places, reader, rendered, session, sites, trail, wiki
 from qudwiki.pages import PageIndex
 from qudwiki.places import Entry
 from qudwiki.reader import Reading
+from qudwiki.sites import Site
 from qudwiki.trail import Step
 
 DEFAULT_REFRESH_DAYS = 7.0
 UNSET_ARGUMENT = "<null>"
 FALLBACK_CACHE = "~/Library/Caches/qud-wiki-alfred"
+WIKIS_FOLDER = "wikis"
 BUILDING_INDEX = "Building the page index — the first run takes a few seconds…"
 RUNNER = Path(__file__).resolve().parent.parent / "run.py"
 
@@ -36,10 +40,17 @@ def refresh_days_from(text: str) -> float:
         return DEFAULT_REFRESH_DAYS
 
 
+def wiki_folder(api_url: str) -> str:
+    host = re.sub(r"[^A-Za-z0-9.-]+", "-", sites.origin(api_url).split("://", 1)[-1])
+    return f"{host}-{sha1(api_url.encode('utf-8')).hexdigest()[:8]}"
+
+
 def settings_from(environment: Dict[str, str]) -> Settings:
+    api_url = environment.get("wiki_api") or wiki.DEFAULT_API
+    alfred_cache = Path(environment.get("alfred_workflow_cache") or FALLBACK_CACHE).expanduser()
     return Settings(
-        cache_dir=Path(environment.get("alfred_workflow_cache") or FALLBACK_CACHE).expanduser(),
-        api_url=environment.get("wiki_api") or wiki.DEFAULT_API,
+        cache_dir=alfred_cache / WIKIS_FOLDER / wiki_folder(api_url),
+        api_url=api_url,
         refresh_days=refresh_days_from(environment.get("refresh_days", "")),
         now=time.time(),
     )
@@ -49,9 +60,21 @@ def cleaned(argument: str) -> str:
     return "" if argument == UNSET_ARGUMENT else argument.strip()
 
 
+def argument_at(arguments: Sequence[str], position: int) -> str:
+    return cleaned(arguments[position]) if position < len(arguments) else ""
+
+
+def known_index(settings: Settings) -> PageIndex:
+    return pages.load(settings.cache_dir) or PageIndex((), settings.now, sites.assumed(settings.api_url))
+
+
+def site_of(settings: Settings) -> Site:
+    return known_index(settings).site
+
+
 def fetched_reading(settings: Settings, title: str) -> Reading:
     article = wiki.article(settings.api_url, title)
-    found = reader.reading_of(article, lambda linked: wiki.hop_url(settings.api_url, linked))
+    found = reader.reading_of(article, lambda linked: wiki.hop_url(settings.api_url, linked), site_of(settings))
     rendered.save(settings.cache_dir, title, found)
     return found
 
@@ -72,7 +95,7 @@ def page_view(settings: Settings, title: str) -> dict:
     try:
         found = reading(settings, title)
     except wiki.WikiUnreachable as error:
-        return actions.preview(reader.failure(title, str(error)))
+        return actions.preview(reader.failure(title, str(error), site_of(settings)))
     return actions.merged(actions.preview(found.document), fitting(settings, title, found.document))
 
 
@@ -113,18 +136,13 @@ def chosen(found: Sequence[Entry], preferred: str) -> str:
 
 def view(settings: Settings, index: PageIndex, steps: Sequence[Step], typed: str, preferred: str) -> dict:
     found = entries_at(settings, index, steps, typed)
-    listing = actions.listing(
-        found, chosen(found, preferred), empty_list_text(index, typed), actions.index_summary(index, settings.now)
-    )
+    status = actions.index_summary(index, settings.now)
+    listing = actions.listing(found, chosen(found, preferred), empty_list_text(index, typed), status, index.site)
     return actions.merged(listing, actions.trail(places.trail_line(steps)))
 
 
-def known_index(settings: Settings) -> PageIndex:
-    return pages.load(settings.cache_dir) or PageIndex((), settings.now)
-
-
 def rebuilt_index(settings: Settings) -> PageIndex:
-    index = PageIndex(tuple(wiki.all_pages(settings.api_url)), settings.now)
+    index = PageIndex(tuple(wiki.all_pages(settings.api_url)), settings.now, wiki.site_info(settings.api_url))
     pages.save(settings.cache_dir, index)
     rendered.clear(settings.cache_dir)
     return index
@@ -191,8 +209,8 @@ def resumed_row(settings: Settings) -> str:
 
 
 def resume(settings: Settings, arguments: List[str]) -> Optional[dict]:
-    query = cleaned(arguments[0])
-    return shown(settings, first_row(settings, [], query) if query else resumed_row(settings))
+    query, picked = argument_at(arguments, 0), argument_at(arguments, 1)
+    return shown(settings, first_row(settings, [], query, picked) if query else resumed_row(settings))
 
 
 def arrived(settings: Settings, steps: Sequence[Step]) -> dict:
@@ -200,7 +218,7 @@ def arrived(settings: Settings, steps: Sequence[Step]) -> dict:
     try:
         found = reading(settings, page)
     except wiki.WikiUnreachable as error:
-        return actions.preview(reader.failure(page, str(error)))
+        return actions.preview(reader.failure(page, str(error), site_of(settings)))
     trail.save(settings.cache_dir, steps)
     session.claim(settings.cache_dir, "")
     session.claim(settings.cache_dir, page, session.PREVIEW)
@@ -286,15 +304,23 @@ def start_fresh_search(settings: Settings, query: str) -> None:
     session.claim(settings.cache_dir, query)
 
 
-def reopened(settings: Settings, index: PageIndex, fresh: bool) -> dict:
+def reopened(settings: Settings, index: PageIndex) -> dict:
     typed = session.latest_query(settings.cache_dir)
-    preferred = "" if fresh else remembered_row(settings)
-    listed = view(settings, index, trail.load(settings.cache_dir), typed, preferred)
-    return listed if fresh or not typed else actions.merged(listed, actions.typed(typed))
+    listed = view(settings, index, trail.load(settings.cache_dir), typed, remembered_row(settings))
+    return actions.merged(listed, actions.typed(typed)) if typed else listed
+
+
+def opened(settings: Settings, index: PageIndex, query: str, picked: str) -> dict:
+    listed = fresh_search(settings, index, picked) if query else reopened(settings, index)
+    return actions.merged(listed, actions.named(index.site.name))
+
+
+def fresh_search(settings: Settings, index: PageIndex, picked: str) -> dict:
+    return view(settings, index, [], session.latest_query(settings.cache_dir), picked)
 
 
 def launch(settings: Settings, arguments: List[str]) -> dict:
-    query = cleaned(arguments[0])
+    query, picked = argument_at(arguments, 0), argument_at(arguments, 1)
     remember_window_height(settings, layout.BASE_HEIGHT)
     if query:
         start_fresh_search(settings, query)
@@ -302,7 +328,11 @@ def launch(settings: Settings, arguments: List[str]) -> dict:
         index = usable_index(settings)
     except wiki.WikiUnreachable as error:
         return actions.notice(f"Couldn’t build the page index: {error}")
-    return reopened(settings, index, fresh=bool(query))
+    return opened(settings, index, query, picked)
+
+
+def filter_bar(settings: Settings, arguments: List[str]) -> dict:
+    return bar.listing(argument_at(arguments, 0), pages.load(settings.cache_dir))
 
 
 def refresh(settings: Settings, arguments: List[str]) -> dict:
@@ -319,6 +349,7 @@ def refresh_quietly(settings: Settings, arguments: List[str]) -> None:
 
 
 COMMANDS: Dict[str, Callable[[Settings, List[str]], Optional[dict]]] = {
+    "filter": filter_bar,
     "launch": launch,
     "resume": resume,
     "search": search,
@@ -341,12 +372,17 @@ def run(argv: List[str]) -> Optional[dict]:
     return COMMANDS[name](settings_from(dict(os.environ)), arguments)
 
 
+def failure(argv: List[str], error: Exception) -> dict:
+    in_alfred_bar = argv[1:2] == ["filter"]
+    return bar.failure(error) if in_alfred_bar else actions.status(f"Wiki search failed: {error}")
+
+
 def main(argv: List[str]) -> int:
     try:
         action = run(argv)
     except Exception as error:
         traceback.print_exc(file=sys.stderr)
-        action = actions.status(f"Qud wiki search failed: {error}")
+        action = failure(argv, error)
     if action is not None:
         sys.stdout.write(json.dumps(action, ensure_ascii=False))
     return 0

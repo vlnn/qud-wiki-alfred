@@ -6,7 +6,8 @@ from html import escape
 from html.parser import HTMLParser
 from typing import Callable, Dict, Iterator, List, NamedTuple, Optional, Tuple
 
-from qudwiki import wiki
+from qudwiki import sites, wiki
+from qudwiki.sites import Site
 
 Attributes = List[Tuple[str, Optional[str]]]
 HrefFor = Callable[[str], str]
@@ -97,20 +98,21 @@ def opening(tag: str, attributes: Dict[str, str]) -> str:
 
 
 class Cleaner(HTMLParser):
-    def __init__(self, href_for: HrefFor) -> None:
+    def __init__(self, href_for: HrefFor, site: Site) -> None:
         super().__init__(convert_charrefs=True)
         self.href_for = href_for
+        self.site = site
         self.pieces: List[str] = []
         self.links: Dict[str, None] = {}
         self.dropped_depth = 0
         self.anchor_is_open = False
 
     def anchor_target(self, href: str) -> str:
-        title = wiki.linked_title(href)
+        title = sites.linked_title(self.site, href)
         if title:
             self.links[title] = None
             return self.href_for(title)
-        return href if wiki.is_external(href) else ""
+        return href if sites.is_external(self.site, href) else ""
 
     def open_anchor(self, href: str) -> None:
         target = self.anchor_target(href)
@@ -150,28 +152,28 @@ class Cleaner(HTMLParser):
             self.pieces.append(escape(data, quote=False))
 
 
-def digest(html: str, href_for: HrefFor) -> Digest:
-    cleaner = Cleaner(href_for)
+def digest(html: str, href_for: HrefFor, site: Site) -> Digest:
+    cleaner = Cleaner(href_for, site)
     cleaner.feed(html)
     cleaner.close()
     return Digest("".join(cleaner.pieces), tuple(cleaner.links))
 
 
-def document(title: str, body: str) -> str:
+def document(title: str, body: str, site: Site) -> str:
     return (
         '<!doctype html><html><head><meta charset="utf-8">'
-        f'<base href="{wiki.SITE_ROOT}"><style>{STYLE}</style></head>'
+        f'<base href="{escape(sites.root(site), quote=True)}"><style>{STYLE}</style></head>'
         f"<body><h1>{escape(title, quote=False)}</h1>{body}</body></html>"
     )
 
 
-def failure(title: str, reason: str) -> str:
-    return document(title, f"<p>Couldn’t load this page: {escape(reason, quote=False)}</p>")
+def failure(title: str, reason: str, site: Site) -> str:
+    return document(title, f"<p>Couldn’t load this page: {escape(reason, quote=False)}</p>", site)
 
 
-def reading_of(article: wiki.Article, href_for: HrefFor) -> Reading:
-    digested = digest(article.html, href_for)
-    return Reading(document(article.title, digested.body), digested.links)
+def reading_of(article: wiki.Article, href_for: HrefFor, site: Site) -> Reading:
+    digested = digest(article.html, href_for, site)
+    return Reading(document(article.title, digested.body, site), digested.links)
 
 
 def script_literal(text: str) -> str:

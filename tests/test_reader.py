@@ -1,6 +1,9 @@
 import pytest
 
-from qudwiki import reader, wiki
+from qudwiki import reader, sites, wiki
+from qudwiki.sites import Site
+
+BALATRO = Site("Balatro Wiki", "https://balatrowiki.org", "/w/$1")
 
 
 def hop(title):
@@ -8,7 +11,7 @@ def hop(title):
 
 
 def body_of(html):
-    return reader.digest(html, hop).body
+    return reader.digest(html, hop, sites.QUD).body
 
 
 @pytest.mark.parametrize(
@@ -76,11 +79,11 @@ def test_digest_lists_wiki_links_once_in_reading_order():
         ' <a href="/wiki/File:X.png">file</a>, <a href="https://example.com/">site</a></p>'
         '<div class="navbox"><a href="/wiki/Snapjaw">Snapjaw</a></div>'
     )
-    assert reader.digest(html, hop).links == ("Joppa", "Glowfish"), "links should be unique wiki pages in reading order, ignoring dropped boxes"
+    assert reader.digest(html, hop, sites.QUD).links == ("Joppa", "Glowfish"), "links should be unique wiki pages in reading order, ignoring dropped boxes"
 
 
 def test_document_wraps_body_without_site_styling():
-    page = reader.document("Bey Lah & co", "<p>Hidden village.</p>")
+    page = reader.document("Bey Lah & co", "<p>Hidden village.</p>", sites.QUD)
     assert "<h1>Bey Lah &amp; co</h1>" in page, "document should head the page with its escaped title"
     assert "<p>Hidden village.</p>" in page, "document should include the cleaned body"
     assert '<base href="https://wiki.cavesofqud.com/">' in page, "document should resolve relative picture addresses against the wiki"
@@ -90,14 +93,14 @@ def test_document_wraps_body_without_site_styling():
 
 def test_reading_of_combines_document_and_links():
     article = wiki.Article("Snapjaw", '<p class="x">Near <a href="/wiki/Joppa">Joppa</a>.</p>')
-    reading = reader.reading_of(article, hop)
+    reading = reader.reading_of(article, hop, sites.QUD)
     assert reading.links == ("Joppa",), "reading_of should list the page's wiki links"
     assert "<h1>Snapjaw</h1>" in reading.document, "reading_of should title the document"
     assert '<p>Near <a href="hop:Joppa">Joppa</a>.</p>' in reading.document, "reading_of should include the cleaned body"
 
 
 def test_failure_explains_what_went_wrong():
-    page = reader.failure("Glowfish", "timed out <30s>")
+    page = reader.failure("Glowfish", "timed out <30s>", sites.QUD)
     assert "Glowfish" in page, "failure should name the page"
     assert "timed out &lt;30s&gt;" in page, "failure should show the escaped reason"
 
@@ -120,9 +123,23 @@ def test_thumbnail_size_fits_pictures_into_the_limit(width, height, expected):
 
 
 def test_measuring_adds_a_report_script_to_the_document():
-    page = reader.measuring(reader.document("Bey Lah </script>", "<p>x</p>"), "https://wiki.example/api.php?format=none", "Bey Lah </script>")
+    page = reader.measuring(reader.document("Bey Lah </script>", "<p>x</p>", sites.QUD), "https://wiki.example/api.php?format=none", "Bey Lah </script>")
     assert page.count("<script>") == 1, "measuring should add exactly one script"
     assert page.endswith("</script></body></html>"), "the script should come last in the body"
     assert "https://wiki.example/api.php?format=none" in page, "the script should report to the given address"
     assert "</script>" not in page.split("<script>")[1].rsplit("</script>", 1)[0], "the title should not be able to close the script early"
     assert "<p>x</p>" in page, "measuring should keep the document content"
+
+
+def test_document_resolves_pictures_against_the_site_it_came_from():
+    page = reader.document("Joker", '<img src="/images/Joker.png">', BALATRO)
+    assert '<base href="https://balatrowiki.org/">' in page, "relative picture addresses should resolve against the wiki the page came from"
+    assert "cavesofqud" not in page, "a page from another wiki should not mention the Qud wiki"
+
+
+def test_digest_follows_the_sites_article_path():
+    html = '<p><a href="/w/Jokers">Jokers</a>, <a href="/w/File:Joker.png">file</a>, <a href="/wiki/Old">old</a>, <a href="https://wiki.cavesofqud.com/wiki/Joppa">Qud</a></p>'
+    digested = reader.digest(html, hop, BALATRO)
+    assert digested.links == ("Jokers",), "only links under the site's own article path should count as wiki links"
+    assert '<a href="hop:Jokers">Jokers</a>' in digested.body, "the site's article links should become hop links"
+    assert '<a href="https://wiki.cavesofqud.com/wiki/Joppa">Qud</a>' in digested.body, "links to another wiki should stay external"

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0
+
+- Any MediaWiki can be read by changing the API endpoint: the wiki's name, address and article path are read from the wiki, so pictures, links and browser addresses follow it. Before, pictures and links broke on wikis other than the Caves of Qud wiki.
+- Each endpoint has its own index, cached pages and place.
+
+## 1.4.0
+
+- Matching pages appear in Alfred's bar as you type after the keyword. `↩` opens the window with the picked page selected, `⌘↩` opens it in the browser and `⇧` previews it with Quick Look.
+
 ## 1.3.0
 
 - The window grows by up to 30% when that is enough to show the whole article, and returns to its base height for longer ones.

@@ -1,6 +1,7 @@
 import pytest
 
-from qudwiki import actions
+from qudwiki import actions, sites
+from qudwiki.sites import Site
 from qudwiki.pages import Page, PageIndex
 from qudwiki.places import Entry
 
@@ -15,12 +16,12 @@ def test_row_describes_an_entry(label):
         "kind.text": label,
         "url": "https://wiki.cavesofqud.com/wiki/Snapjaw_scavenger",
     }
-    assert actions.row(Entry("Snapjaw scavenger", label)) == expected, f"row should fill the cell, label it {label!r} and carry the page URL"
+    assert actions.row(Entry("Snapjaw scavenger", label), sites.QUD) == expected, f"row should fill the cell, label it {label!r} and carry the page URL"
 
 
 def test_listing_replaces_rows_and_selects_the_chosen_one():
     entries = [Entry("Snapjaw", "here"), Entry("Snapjaw hunter", "link")]
-    action = actions.listing(entries, "Snapjaw hunter", placeholder="none", status="2 pages")
+    action = actions.listing(entries, "Snapjaw hunter", placeholder="none", status="2 pages", site=sites.QUD)
     results = action["update"]["ids"]["results"]
     assert [row["uid"] for row in results["data"]["src"]] == ["Snapjaw", "Snapjaw hunter"], "listing should keep entry order"
     assert results["select"] == "Snapjaw hunter", "listing should select the chosen row"
@@ -87,3 +88,17 @@ def test_merged_keeps_a_window_resize_next_to_updates():
 
 def test_merged_of_only_a_resize_has_no_update():
     assert actions.merged(actions.window_height(580)) == {"window": {"resize": {"height": 580}}}, "merged should not invent an empty update"
+
+
+def test_row_address_follows_the_site():
+    balatro = Site("Balatro Wiki", "https://balatrowiki.org", "/w/$1")
+    assert actions.row(Entry("Poker hands", "link"), balatro)["url"] == "https://balatrowiki.org/w/Poker_hands", "a row should carry the page address on its own wiki"
+
+
+def test_named_puts_the_wiki_name_in_the_search_field():
+    assert actions.named("Balatro Wiki") == {"update": {"ids": {"search": {"placeholder": "Search Balatro Wiki, or filter this page’s links"}}}}, "named should say which wiki is being searched"
+
+
+def test_merged_combines_changes_to_the_same_component():
+    action = actions.merged(actions.typed("jok"), actions.named("Balatro Wiki"))
+    assert set(action["update"]["ids"]["search"]) == {"text", "placeholder"}, "merged should keep every change to one component"

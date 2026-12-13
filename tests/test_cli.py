@@ -7,11 +7,13 @@ from qudwiki import cli, layout, pages, rendered, session, trail, wiki
 from qudwiki.layout import Layout
 from qudwiki.pages import Page, PageIndex
 from qudwiki.reader import Reading
+from qudwiki.sites import Site
 from qudwiki.trail import Step
 
 NOW = 1_000_000.0
 DAY = 86400
 API = "https://wiki.example/api.php"
+SITE = Site("Example Wiki", "https://wiki.example", "/w/$1")
 SNAPJAWS = (Page("Snapjaw"), Page("Snapjaw scavenger"), Page("Glowfish"))
 ARTICLES = {
     "Snapjaw": '<p>See <a href="/wiki/Snapjaw_scavenger">scavengers</a> and <a href="/wiki/Glowfish">glowfish</a>.</p>',
@@ -25,7 +27,8 @@ ARTICLES = {
 def cache(tmp_path, mocker):
     mocker.patch.dict(os.environ, {"alfred_workflow_cache": str(tmp_path), "refresh_days": "7", "wiki_api": API})
     mocker.patch("qudwiki.cli.time.time", return_value=NOW)
-    return tmp_path
+    mocker.patch("qudwiki.cli.wiki.site_info", return_value=SITE)
+    return cli.settings_from(dict(os.environ)).cache_dir
 
 
 @pytest.fixture
@@ -278,7 +281,7 @@ def test_launch_builds_a_missing_index(cache, capsys, mocker):
     fetch = mocker.patch("qudwiki.cli.wiki.all_pages", return_value=list(SNAPJAWS))
     ids = run(capsys, "launch", "glow")
     assert fetch.call_args_list == [mocker.call(API)], "launch should fetch titles once from the configured API"
-    assert pages.load(cache) == PageIndex(SNAPJAWS, fetched_at=NOW), "launch should save the fetched index"
+    assert pages.load(cache) == PageIndex(SNAPJAWS, fetched_at=NOW, site=SITE), "launch should save the fetched index with the site it describes"
     assert titles(ids) == ["Glowfish"], "launch should answer its query"
     assert "preview" not in ids, "launch should list rows without waiting for a page"
 
@@ -320,7 +323,7 @@ def test_launch_with_a_query_starts_a_fresh_search(fresh_index, capsys, articles
     assert titles(ids) == ["Glowfish"], "launch with a query should search all pages"
     assert ids["trail"]["text"] == "All pages", "launch with a query should return to the root"
     assert trail.load(fresh_index) == [], "launch with a query should forget the trail"
-    assert "search" not in ids, "launch with a query should leave the typed text alone"
+    assert "text" not in ids["search"], "launch with a query should leave the typed text alone"
 
 
 def test_launch_without_a_query_reopens_the_last_place(fresh_index, capsys, articles):
@@ -330,7 +333,7 @@ def test_launch_without_a_query_reopens_the_last_place(fresh_index, capsys, arti
     ids = run(capsys, "launch", "")
     assert rows(ids) == [("Glowfish", "link")], "launch without a query should restore the last list"
     assert ids["results"]["select"] == "Glowfish", "launch without a query should restore the selection"
-    assert ids["search"] == {"text": "glo"}, "launch without a query should restore the typed text"
+    assert ids["search"]["text"] == "glo", "launch without a query should restore the typed text"
     assert ids["trail"]["text"] == "All pages › Snapjaw", "launch without a query should restore the trail"
 
 
@@ -492,3 +495,84 @@ def test_launch_starts_from_the_base_window_height(fresh_index, capsys):
     layout.save(fresh_index, Layout(702, 432, 478))
     run(capsys, "launch", "")
     assert layout.load(fresh_index) == Layout(580, 432, 478), "launch should forget the growth of the last session but keep the pane size"
+
+
+def test_filter_prints_script_filter_items(fresh_index, capsys):
+    listing = run_action(capsys, "filter", "snap")
+    assert [item["title"] for item in listing["items"]] == ["Snapjaw", "Snapjaw scavenger"], "filter should print Alfred Script Filter items for the matches"
+    assert "update" not in listing, "filter should not print a window action"
+
+
+def test_filter_without_index_still_prints_a_row(cache, capsys):
+    assert len(run_action(capsys, "filter", "snap")["items"]) == 1, "filter should print a notice row while there is no index"
+
+
+def test_filter_reports_unexpected_errors_as_a_row(fresh_index, capsys, mocker):
+    mocker.patch("qudwiki.bar.fuzzy.rank", side_effect=RuntimeError("boom"))
+    listing = run_action(capsys, "filter", "snap")
+    assert "boom" in listing["items"][0]["subtitle"], "an error in filter should be shown as a Script Filter row, not a window action"
+
+
+def test_launch_selects_the_row_picked_in_the_bar(fresh_index, capsys):
+    ids = run(capsys, "launch", "snap", "Snapjaw scavenger")
+    assert titles(ids) == ["Snapjaw", "Snapjaw scavenger"], "launch should list the matches for the typed text"
+    assert ids["results"]["select"] == "Snapjaw scavenger", "launch should select the row picked in Alfred's bar"
+
+
+@pytest.mark.parametrize("picked", ["", "<null>", "Glowfish"])
+def test_launch_falls_back_to_the_best_match(fresh_index, capsys, picked):
+    ids = run(capsys, "launch", "snap", picked)
+    assert ids["results"]["select"] == "Snapjaw", f"launch should select the best match when the picked row is {picked!r}"
+
+
+def test_resume_previews_the_row_picked_in_the_bar(fresh_index, capsys, articles):
+    ids = run(capsys, "resume", "snap", "Snapjaw scavenger")
+    assert "<h1>Snapjaw scavenger</h1>" in ids["preview"]["text"], "resume should show the page picked in Alfred's bar"
+
+
+@pytest.fixture
+def example_index(cache):
+    pages.save(cache, PageIndex(SNAPJAWS, fetched_at=NOW - DAY, site=SITE))
+    return cache
+
+
+def test_each_endpoint_keeps_its_own_cache(tmp_path):
+    def cache_for(api_url):
+        return cli.settings_from({"alfred_workflow_cache": str(tmp_path), "wiki_api": api_url}).cache_dir
+
+    qud, balatro = cache_for(wiki.DEFAULT_API), cache_for("https://balatrowiki.org/api.php")
+    assert qud != balatro, "two wikis should not share an index or cached pages"
+    assert cache_for("https://balatrowiki.org/api.php") == balatro, "one wiki should always use the same folder"
+    assert tmp_path in balatro.parents and "balatrowiki.org" in balatro.name, "a wiki's folder should sit in Alfred's cache folder and be recognisable"
+
+
+def test_rows_point_at_the_indexed_wiki(example_index, capsys):
+    ids = run(capsys, "search", "glow")
+    assert ids["results"]["data"]["src"][0]["url"] == "https://wiki.example/w/Glowfish", "rows should carry addresses on the indexed wiki"
+
+
+def test_pages_are_cleaned_for_the_indexed_wiki(example_index, capsys, mocker):
+    html = '<p><img src="/images/Glowfish.png" width="40" height="40"> See <a href="/w/Snapjaw">snapjaws</a>.</p>'
+    mocker.patch("qudwiki.cli.wiki.article", return_value=wiki.Article("Glowfish", html))
+    text = run(capsys, "preview", "Glowfish")["preview"]["text"]
+    assert '<base href="https://wiki.example/">' in text, "pictures should resolve against the indexed wiki"
+    assert wiki.hop_url(API, "Snapjaw").replace("&", "&amp;") in text, "links under the wiki's article path should lead back into the pane"
+    assert rendered.load(example_index, "Glowfish").links == ("Snapjaw",), "the wiki's article links should be listed"
+
+
+def test_launch_names_the_wiki_in_the_search_field(example_index, capsys):
+    assert "Example Wiki" in run(capsys, "launch", "glow")["search"]["placeholder"], "launch should say which wiki is being searched"
+
+
+def test_reopening_sets_both_the_text_and_the_wiki_name(example_index, capsys):
+    session.claim(example_index, "glow")
+    search = run(capsys, "launch", "")["search"]
+    assert search["text"] == "glow" and "Example Wiki" in search["placeholder"], "reopening should restore the text and name the wiki"
+
+
+def test_refresh_reads_the_site_information_again(example_index, capsys, mocker):
+    mocker.patch("qudwiki.cli.wiki.all_pages", return_value=[Page("Agolgot")])
+    moved = Site("Example Wiki", "https://wiki.example", "/wiki/$1")
+    mocker.patch("qudwiki.cli.wiki.site_info", return_value=moved)
+    run(capsys, "refresh")
+    assert pages.load(example_index).site == moved, "refresh should store the site information the wiki reports now"

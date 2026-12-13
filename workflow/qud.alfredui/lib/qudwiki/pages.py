@@ -5,6 +5,9 @@ import os
 from pathlib import Path
 from typing import NamedTuple, Optional, Tuple
 
+from qudwiki import sites
+from qudwiki.sites import Site
+
 INDEX_FILE = "pages.json"
 SECONDS_PER_DAY = 86400
 
@@ -17,6 +20,7 @@ class Page(NamedTuple):
 class PageIndex(NamedTuple):
     pages: Tuple[Page, ...]
     fetched_at: float
+    site: Site = sites.QUD
 
 
 def write_atomically(path: Path, text: str) -> None:
@@ -33,6 +37,7 @@ def titles_of(index: PageIndex, redirects: bool) -> list:
 def save(cache_dir: Path, index: PageIndex) -> None:
     document = {
         "fetched_at": index.fetched_at,
+        "site": list(index.site),
         "articles": titles_of(index, redirects=False),
         "redirects": titles_of(index, redirects=True),
     }
@@ -42,7 +47,7 @@ def save(cache_dir: Path, index: PageIndex) -> None:
 def index_from(document: dict) -> PageIndex:
     articles = (Page(title) for title in document["articles"])
     redirects = (Page(title, is_redirect=True) for title in document["redirects"])
-    return PageIndex((*articles, *redirects), float(document["fetched_at"]))
+    return PageIndex((*articles, *redirects), float(document["fetched_at"]), Site(*document["site"]))
 
 
 def load(cache_dir: Path) -> Optional[PageIndex]:

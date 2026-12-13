@@ -3,20 +3,17 @@ from __future__ import annotations
 import json
 import subprocess
 from typing import Iterator, List, NamedTuple, Optional
-from urllib.parse import parse_qs, quote, unquote, urlencode
+from urllib.parse import parse_qs, urlencode
 
+from qudwiki import sites
 from qudwiki.pages import Page
+from qudwiki.sites import Site
 
-SITE_ROOT = "https://wiki.cavesofqud.com/"
-ARTICLE_ROOT = SITE_ROOT + "wiki/"
 DEFAULT_API = "https://wiki.cavesofqud.com/api.php"
-USER_AGENT = "QudWikiAlfredWorkflow/1.0 (Alfred 6 workflow; local title index)"
+USER_AGENT = "WikiReaderAlfredWorkflow/1.5 (Alfred 6 workflow; local title index)"
 CURL = "/usr/bin/curl"
 TIMEOUT_SECONDS = "30"
-UNESCAPED_IN_TITLES = "/:(),!*"
 MAIN_NAMESPACE = "0"
-ARTICLE_PATH = "/wiki/"
-OTHER_NAMESPACES = frozenset("file image media category special template user talk help mediawiki module".split())
 
 
 class WikiUnreachable(Exception):
@@ -33,10 +30,6 @@ class Measurement(NamedTuple):
     width: int
     pane_height: int
     body_height: int
-
-
-def page_url(title: str) -> str:
-    return ARTICLE_ROOT + quote(title.replace(" ", "_"), safe=UNESCAPED_IN_TITLES)
 
 
 def curl_command(url: str) -> List[str]:
@@ -71,6 +64,16 @@ def fetch_json(url: str) -> dict:
     if "error" in payload:
         raise WikiUnreachable(f"wiki API error: {payload['error'].get('info', payload['error'])}")
     return payload
+
+
+def site_info_url(api_url: str) -> str:
+    parameters = {"action": "query", "format": "json", "formatversion": "2", "meta": "siteinfo", "siprop": "general"}
+    return f"{api_url}?{urlencode(parameters)}"
+
+
+def site_info(api_url: str) -> Site:
+    general = fetch_json(site_info_url(api_url)).get("query", {}).get("general", {})
+    return sites.described(api_url, general)
 
 
 def all_pages_url(api_url: str, redirect_filter: str, continuation: dict) -> str:
@@ -137,33 +140,6 @@ def hop_title(api_url: str, url: str) -> Optional[str]:
     if endpoint != api_url or fields.get("format") != ["none"]:
         return None
     return (fields.get("titles") or [None])[0]
-
-
-def is_on_wiki(href: str) -> bool:
-    return href.startswith((SITE_ROOT, SITE_ROOT.split(":", 1)[1]))
-
-
-def is_external(href: str) -> bool:
-    return href.startswith(("http://", "https://", "//")) and not is_on_wiki(href)
-
-
-def local_path(href: str) -> str:
-    path = href[len(SITE_ROOT) - 1:] if href.startswith(SITE_ROOT) else href
-    return path.split("#", 1)[0]
-
-
-def in_other_namespace(title: str) -> bool:
-    prefix, colon, _ = title.partition(":")
-    namespace = prefix.casefold()
-    return bool(colon) and (namespace in OTHER_NAMESPACES or namespace.endswith(" talk"))
-
-
-def linked_title(href: str) -> Optional[str]:
-    path = local_path(href)
-    if not path.startswith(ARTICLE_PATH) or "?" in path:
-        return None
-    title = unquote(path[len(ARTICLE_PATH):]).replace("_", " ").strip()
-    return title if title and not in_other_namespace(title) else None
 
 
 def measuring_base(api_url: str) -> str:

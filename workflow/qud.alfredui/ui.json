@@ -9,6 +9,10 @@
       "src": "args[0]",
       "default": ""
     },
+    "picked": {
+      "src": "variable",
+      "default": ""
+    },
     "wiki_api": {
       "src": "variable",
       "default": "https://wiki.cavesofqud.com/api.php",
@@ -21,7 +25,7 @@
     }
   },
   "window": {
-    "title": "Caves of Qud Wiki",
+    "title": "Wiki",
     "size": {
       "height": 580
     },
@@ -41,7 +45,8 @@
               "src": "scripts/qud",
               "args": [
                 "launch",
-                "{var:query}"
+                "{var:query}",
+                "{var:picked}"
               ],
               "async": true
             },
@@ -50,7 +55,8 @@
               "src": "scripts/qud",
               "args": [
                 "resume",
-                "{var:query}"
+                "{var:query}",
+                "{var:picked}"
               ],
               "async": true
             }
@@ -151,7 +157,7 @@
               "id": "search",
               "type": "textfield",
               "text": "{var:query}",
-              "placeholder": "Search the Caves of Qud wiki, or filter this page's links",
+              "placeholder": "Search the wiki, or filter this page’s links",
               "focus": true,
               "bordered": false,
               "focusring": false,
@@ -385,7 +391,7 @@
                   "id": "preview",
                   "type": "webkitview",
                   "opacity": 0,
-                  "openlinksexternally": "^https?://(?!wiki\\.cavesofqud\\.com/).*$",
+                  "openlinksexternally": "^https?://(?!.*[?&]format=none(&|$)).*$",
                   "events": [
                     {
                       "triggers": "changed",

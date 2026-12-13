@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from qudwiki import pages, wiki
+from qudwiki import pages, sites
 from qudwiki.pages import PageIndex
 from qudwiki.places import Entry
+from qudwiki.sites import Site
 
 RESULTS = "results"
 PREVIEW = "preview"
@@ -15,12 +16,12 @@ TRAIL = "trail"
 PROBE = "probe"
 
 
-def row(entry: Entry) -> dict:
+def row(entry: Entry, site: Site) -> dict:
     return {
         "uid": entry.title,
         "title.text": entry.title,
         "kind.text": entry.label,
-        "url": wiki.page_url(entry.title),
+        "url": sites.page_url(site, entry.title),
     }
 
 
@@ -29,7 +30,10 @@ def update(ids: dict) -> dict:
 
 
 def merged(*actions: dict) -> dict:
-    ids = {name: change for action in actions for name, change in action.get("update", {}).get("ids", {}).items()}
+    ids: dict = {}
+    for action in actions:
+        for name, change in action.get("update", {}).get("ids", {}).items():
+            ids[name] = {**ids.get(name, {}), **change}
     others = {command: value for action in actions for command, value in action.items() if command != "update"}
     return {**(update(ids) if ids else {}), **others}
 
@@ -46,16 +50,21 @@ def trail(text: str) -> dict:
     return update({TRAIL: {"text": text}})
 
 
-def results(entries: Sequence[Entry], selected: str, placeholder: str) -> dict:
+def named(wiki_name: str) -> dict:
+    return update({SEARCH: {"placeholder": f"Search {wiki_name}, or filter this page’s links"}})
+
+
+def results(rows: Sequence[dict], selected: str, placeholder: str) -> dict:
     return {
         "placeholder": placeholder,
-        "data": {"type": "basic", "src": [row(entry) for entry in entries], "select": selected},
+        "data": {"type": "basic", "src": list(rows), "select": selected},
         "select": selected,
     }
 
 
-def listing(entries: Sequence[Entry], selected: str, placeholder: str, status: str) -> dict:
-    return update({RESULTS: results(entries, selected, placeholder), STATUS: {"text": status}})
+def listing(entries: Sequence[Entry], selected: str, placeholder: str, status: str, site: Site) -> dict:
+    rows = [row(entry, site) for entry in entries]
+    return update({RESULTS: results(rows, selected, placeholder), STATUS: {"text": status}})
 
 
 def notice(placeholder: str) -> dict:

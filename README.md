@@ -11,6 +11,7 @@ page content belongs to the wiki and its contributors under the wiki's own licen
 
 - **Fuzzy search over page titles.** `snpjw` finds *Snapjaw*, `cls` finds *Carbide long sword*,
   and words match in any order. Redirects are searched too.
+- **Live results in Alfred's bar.** Matches appear while you type, before the window opens.
 - **Reads pages in place.** The pane beside the list shows the article body only: text, tables
   and thumbnail-sized pictures, without the wiki's styling, menus or navigation boxes.
 - **Walks links.** Enter a page and the list becomes that page and the pages it links to, so
@@ -34,7 +35,20 @@ To build it yourself, see [Development](#development).
 
 ## Use
 
-Type `qud`, optionally followed by a few letters.
+### In Alfred's bar
+
+Type `qud` and a few letters. Matching pages appear as you type, best match first.
+
+| Key | What it does |
+|---|---|
+| `↩` | Open the reading window on your search, with this page selected and shown. |
+| `⌘↩` | Open the page in your browser. |
+| `⇧` | Preview the page with Quick Look. |
+| `⇥` | Complete the page's title. |
+
+`qud` alone, then `↩`, reopens the window where you left it.
+
+### In the reading window
 
 | Key | What it does |
 |---|---|
@@ -54,7 +68,8 @@ Type `qud`, optionally followed by a few letters.
   `All pages › Snapjaw scavenger › Joppa`.
 - **A filtered list is also a reading path.** Search, walk into the first match, and `→` reads
   the matches one after another.
-- **`qud` alone** reopens the place you left. **`qud something`** starts a fresh search.
+- **Closing keeps your place.** `qud` alone reopens it; picking a page from Alfred's bar starts
+  a fresh search.
 
 Because `←` and `→` navigate, they do not move the cursor in the search field.
 
@@ -66,13 +81,26 @@ Open the workflow in Alfred's preferences and choose *Configure Workflow*.
 |---|---|---|
 | Keyword | `qud` | Typed into Alfred to open the search. |
 | Refresh index after (days) | `7` | Age at which the title index is refreshed in the background. `0` never refreshes on its own. |
-| Wiki API endpoint | `https://wiki.cavesofqud.com/api.php` | The MediaWiki `api.php` used to list titles and fetch pages. |
+| Wiki API endpoint | `https://wiki.cavesofqud.com/api.php` | The MediaWiki `api.php` to read. See [Other wikis](#other-wikis). |
+
+### Other wikis
+
+The workflow is not tied to the Caves of Qud wiki. Set *Wiki API endpoint* to the `api.php` of
+any MediaWiki site, for example `https://balatrowiki.org/api.php`, and it reads that wiki
+instead. The wiki's name, address and page paths (`/wiki/Title`, `/w/Title`, …) come from the
+wiki itself, so pictures, links and browser addresses follow it.
+
+- Each endpoint keeps its own title index, cached pages and place, so switching back and
+  forth costs nothing after the first launch.
+- It suits wikis of up to some tens of thousands of pages, because the whole title list is
+  downloaded. It is not meant for Wikipedia-sized sites.
+- The wiki must allow anonymous API reads.
 
 ## What it sends over the network
 
-The workflow talks only to the configured wiki API, through `/usr/bin/curl`:
+The workflow talks only to the configured wiki, through `/usr/bin/curl`:
 
-- **Title index:** a few `list=allpages` requests on first launch, then again when the index
+- **Title index:** one `meta=siteinfo` request and a few `list=allpages` requests on first launch, then again when the index
   is older than the configured number of days or when you press `⌘R`.
 - **Pages:** one `action=parse` request the first time a page is shown. The cleaned page is
   cached until the index is next rebuilt.
@@ -96,6 +124,8 @@ for this workflow.
   open an issue; link clicks rely on the pane reporting its address to the workflow.
 - **To see what the window is doing**, set `"log": {"level": "all", "internal": true}` in
   `workflow/qud.alfredui/ui.json` and open Alfred's workflow debugger.
+- **Pictures or links break after changing the endpoint**: press `⌘R`. The wiki's address and
+  page paths are read when its index is built.
 - **To start over**, delete the workflow's cache folder; it is rebuilt on the next launch.
 
 ## Development
@@ -132,7 +162,7 @@ copy because the bundle id is the same.
    [Hemmingsson/alfred-ui-skill](https://github.com/Hemmingsson/alfred-ui-skill), pinned to one commit.
 3. The built file is kept as a run artifact.
 4. On pushes to `main` only, the file is attached to the GitHub release named after the
-   version in `pyproject.toml` (`v1.3.0`, say). The release is created if it does not exist;
+   version in `pyproject.toml` (`v1.5.0`, say). The release is created if it does not exist;
    otherwise its file is replaced.
 
 So merging to `main` always refreshes the downloadable build, and bumping `version` in
