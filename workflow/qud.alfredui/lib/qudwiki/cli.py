@@ -27,6 +27,7 @@ RUNNER = Path(__file__).resolve().parent.parent / "run.py"
 
 
 class Settings(NamedTuple):
+    alfred_cache: Path
     cache_dir: Path
     api_url: str
     refresh_days: float
@@ -45,15 +46,24 @@ def wiki_folder(api_url: str) -> str:
     return f"{host}-{sha1(api_url.encode('utf-8')).hexdigest()[:8]}"
 
 
+def wiki_cache(alfred_cache: Path, api_url: str) -> Path:
+    return alfred_cache / WIKIS_FOLDER / wiki_folder(api_url)
+
+
 def settings_from(environment: Dict[str, str]) -> Settings:
-    api_url = environment.get("wiki_api") or wiki.DEFAULT_API
+    api_url = sites.api_endpoint(environment.get("wiki_api", "")) or wiki.DEFAULT_API
     alfred_cache = Path(environment.get("alfred_workflow_cache") or FALLBACK_CACHE).expanduser()
     return Settings(
-        cache_dir=alfred_cache / WIKIS_FOLDER / wiki_folder(api_url),
+        alfred_cache=alfred_cache,
+        cache_dir=wiki_cache(alfred_cache, api_url),
         api_url=api_url,
         refresh_days=refresh_days_from(environment.get("refresh_days", "")),
         now=time.time(),
     )
+
+
+def at_wiki(settings: Settings, api_url: str) -> Settings:
+    return settings._replace(api_url=api_url, cache_dir=wiki_cache(settings.alfred_cache, api_url))
 
 
 def cleaned(argument: str) -> str:
@@ -332,7 +342,11 @@ def launch(settings: Settings, arguments: List[str]) -> dict:
 
 
 def filter_bar(settings: Settings, arguments: List[str]) -> dict:
-    return bar.listing(argument_at(arguments, 0), pages.load(settings.cache_dir))
+    api_url = sites.api_endpoint(argument_at(arguments, 1))
+    if not api_url:
+        return bar.unconfigured()
+    index = pages.load(at_wiki(settings, api_url).cache_dir)
+    return bar.listing(argument_at(arguments, 0), index, api_url)
 
 
 def refresh(settings: Settings, arguments: List[str]) -> dict:

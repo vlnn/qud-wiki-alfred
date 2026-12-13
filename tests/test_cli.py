@@ -498,18 +498,18 @@ def test_launch_starts_from_the_base_window_height(fresh_index, capsys):
 
 
 def test_filter_prints_script_filter_items(fresh_index, capsys):
-    listing = run_action(capsys, "filter", "snap")
+    listing = run_action(capsys, "filter", "snap", API)
     assert [item["title"] for item in listing["items"]] == ["Snapjaw", "Snapjaw scavenger"], "filter should print Alfred Script Filter items for the matches"
     assert "update" not in listing, "filter should not print a window action"
 
 
 def test_filter_without_index_still_prints_a_row(cache, capsys):
-    assert len(run_action(capsys, "filter", "snap")["items"]) == 1, "filter should print a notice row while there is no index"
+    assert len(run_action(capsys, "filter", "snap", API)["items"]) == 1, "filter should print a notice row while there is no index"
 
 
 def test_filter_reports_unexpected_errors_as_a_row(fresh_index, capsys, mocker):
     mocker.patch("qudwiki.bar.fuzzy.rank", side_effect=RuntimeError("boom"))
-    listing = run_action(capsys, "filter", "snap")
+    listing = run_action(capsys, "filter", "snap", API)
     assert "boom" in listing["items"][0]["subtitle"], "an error in filter should be shown as a Script Filter row, not a window action"
 
 
@@ -576,3 +576,33 @@ def test_refresh_reads_the_site_information_again(example_index, capsys, mocker)
     mocker.patch("qudwiki.cli.wiki.site_info", return_value=moved)
     run(capsys, "refresh")
     assert pages.load(example_index).site == moved, "refresh should store the site information the wiki reports now"
+
+
+OTHER_API = "https://balatrowiki.org/api.php"
+
+
+def test_filter_rows_carry_their_wiki_into_the_window(fresh_index, capsys):
+    items = run_action(capsys, "filter", "snap", API)["items"]
+    assert all(item["variables"]["wiki_api"] == API for item in items), "every row should tell the window which wiki it belongs to"
+
+
+def test_filter_reads_the_wiki_of_its_own_keyword(fresh_index, capsys):
+    (item,) = run_action(capsys, "filter", "snap", OTHER_API)["items"]
+    assert "index" in item["subtitle"], "a keyword for a wiki without an index should not list another wiki's pages"
+    assert item["variables"] == {"wiki_api": OTHER_API}, "the notice should open the keyword's own wiki"
+
+
+def test_filter_accepts_a_site_address_as_endpoint(fresh_index, capsys):
+    (item,) = run_action(capsys, "filter", "snap", "https://balatrowiki.org/")["items"]
+    assert item["variables"] == {"wiki_api": OTHER_API}, "a site address should be completed to its api.php"
+
+
+@pytest.mark.parametrize("endpoint", ["", "<null>", "  "])
+def test_filter_without_an_endpoint_explains(fresh_index, capsys, endpoint):
+    (item,) = run_action(capsys, "filter", "snap", endpoint)["items"]
+    assert item["valid"] is False and "API endpoint" in item["title"] + item["subtitle"], f"a keyword with endpoint {endpoint!r} should explain what to configure"
+
+
+def test_window_settings_complete_a_site_address():
+    settings = cli.settings_from({"wiki_api": "https://balatrowiki.org"})
+    assert settings.api_url == OTHER_API, "the window should accept a site address in place of its api.php"

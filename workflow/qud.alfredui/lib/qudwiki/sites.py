@@ -87,3 +87,10 @@ def described(api_url: str, general: dict) -> Site:
         absolute_server(api_url, general.get("server") or ""),
         general.get("articlepath") or usual.article_path,
     )
+
+
+def api_endpoint(address: str) -> str:
+    trimmed = address.strip()
+    if not trimmed or trimmed.endswith(".php"):
+        return trimmed
+    return f"{trimmed.rstrip('/')}/api.php"

@@ -19,6 +19,8 @@ page content belongs to the wiki and its contributors under the wiki's own licen
 - **Fits short articles.** When an article would fit with the window up to 30% taller, the
   window grows to show it whole, and shrinks back for longer ones.
 - **Keeps your place.** Close Alfred and `qud` reopens where you were.
+- **Reads other wikis too.** Give any MediaWiki site its own keyword; each one keeps its own
+  index and place.
 
 ## Requirements
 
@@ -79,28 +81,42 @@ Open the workflow in Alfred's preferences and choose *Configure Workflow*.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| Keyword | `qud` | Typed into Alfred to open the search. |
-| Refresh index after (days) | `7` | Age at which the title index is refreshed in the background. `0` never refreshes on its own. |
-| Wiki API endpoint | `https://wiki.cavesofqud.com/api.php` | The MediaWiki `api.php` to read. See [Other wikis](#other-wikis). |
+| Wiki 1: keyword | `qud` | Typed into Alfred to search the first wiki. |
+| Wiki 1: API endpoint | `https://wiki.cavesofqud.com/api.php` | That wiki's MediaWiki `api.php`. |
+| Wiki 2 … 6: keyword, API endpoint | empty | More wikis, one keyword each. See [More wikis](#more-wikis). |
+| Refresh index after (days) | `7` | Age at which a title index is refreshed in the background. `0` never refreshes on its own. |
 
-### Other wikis
+### More wikis
 
-The workflow is not tied to the Caves of Qud wiki. Set *Wiki API endpoint* to the `api.php` of
-any MediaWiki site, for example `https://balatrowiki.org/api.php`, and it reads that wiki
-instead. The wiki's name, address and page paths (`/wiki/Title`, `/w/Title`, …) come from the
-wiki itself, so pictures, links and browser addresses follow it.
+The workflow is not tied to the Caves of Qud wiki: it reads any MediaWiki site, and several
+side by side. To add one, fill in the next empty *Wiki* row with a keyword and the wiki's API
+endpoint, for example:
 
-- Each endpoint keeps its own title index, cached pages and place, so switching back and
-  forth costs nothing after the first launch.
-- It suits wikis of up to some tens of thousands of pages, because the whole title list is
-  downloaded. It is not meant for Wikipedia-sized sites.
-- The wiki must allow anonymous API reads.
+| Keyword | API endpoint |
+|---|---|
+| `qud` | `https://wiki.cavesofqud.com/api.php` |
+| `bal` | `https://balatrowiki.org/api.php` |
+
+After that `qud …` searches one wiki and `bal …` the other.
+
+- **The endpoint** is the wiki's `api.php`. The wiki's plain address (`https://balatrowiki.org`)
+  works too when `api.php` sits at its root. Everything else, including the wiki's name, its
+  address and its page paths (`/wiki/Title`, `/w/Title`, …), is read from the wiki itself.
+- **Each wiki is separate.** It has its own title index, cached pages and remembered place, so
+  `qud` alone and `bal` alone each reopen where you left that wiki.
+- **Rows with an empty keyword are unused.** A keyword without an endpoint shows a reminder
+  instead of results.
+- **Size.** It suits wikis of up to some tens of thousands of pages, because the whole title
+  list is downloaded. It is not meant for Wikipedia-sized sites.
+- **Access.** The wiki must allow anonymous API reads.
+- **More than six wikis?** Raise `WIKI_SLOTS` in `build.py` and rebuild.
 
 ## What it sends over the network
 
-The workflow talks only to the configured wiki, through `/usr/bin/curl`:
+The workflow talks only to the wikis you configured, through `/usr/bin/curl`:
 
-- **Title index:** one `meta=siteinfo` request and a few `list=allpages` requests on first launch, then again when the index
+- **Title index:** one `meta=siteinfo` request and a few `list=allpages` requests the first time
+  a wiki's window opens, then again when the index
   is older than the configured number of days or when you press `⌘R`.
 - **Pages:** one `action=parse` request the first time a page is shown. The cleaned page is
   cached until the index is next rebuilt.
@@ -124,7 +140,9 @@ for this workflow.
   open an issue; link clicks rely on the pane reporting its address to the workflow.
 - **To see what the window is doing**, set `"log": {"level": "all", "internal": true}` in
   `workflow/qud.alfredui/ui.json` and open Alfred's workflow debugger.
-- **Pictures or links break after changing the endpoint**: press `⌘R`. The wiki's address and
+- **"This keyword has no API endpoint yet"**: fill in the endpoint next to that keyword in the
+  workflow's configuration.
+- **Pictures or links break after changing an endpoint**: press `⌘R`. The wiki's address and
   page paths are read when its index is built.
 - **To start over**, delete the workflow's cache folder; it is rebuilt on the next launch.
 
@@ -162,7 +180,7 @@ copy because the bundle id is the same.
    [Hemmingsson/alfred-ui-skill](https://github.com/Hemmingsson/alfred-ui-skill), pinned to one commit.
 3. The built file is kept as a run artifact.
 4. On pushes to `main` only, the file is attached to the GitHub release named after the
-   version in `pyproject.toml` (`v1.5.0`, say). The release is created if it does not exist;
+   version in `pyproject.toml` (`v1.6.0`, say). The release is created if it does not exist;
    otherwise its file is replaced.
 
 So merging to `main` always refreshes the downloadable build, and bumping `version` in

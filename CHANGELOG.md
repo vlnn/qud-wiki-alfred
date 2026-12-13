@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+
+- Several wikis side by side: the configuration has six rows, each with a keyword and an API endpoint. Every wiki keeps its own index, cached pages and place.
+- An endpoint may be given as the wiki's plain address when `api.php` sits at its root.
+- The single *Keyword* and *Wiki API endpoint* settings are replaced by the first row; re-enter them there if you had changed them.
+
 ## 1.5.0
 
 - Any MediaWiki can be read by changing the API endpoint: the wiki's name, address and article path are read from the wiki, so pictures, links and browser addresses follow it. Before, pictures and links broke on wikis other than the Caves of Qud wiki.

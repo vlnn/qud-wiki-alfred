@@ -50,14 +50,29 @@ def test_manifest_is_valid_xml_plist(manifest):
     assert plistlib.loads(plistlib.dumps(manifest, fmt=plistlib.FMT_XML)) == manifest, "the manifest should survive an XML plist round trip"
 
 
-def test_keyword_default_is_long_enough(manifest):
-    defaults = {field["variable"]: field["config"]["default"] for field in manifest["userconfigurationconfig"]}
-    assert len(defaults["keyword"]) >= 3, "the default keyword should have at least 3 characters"
+def defaults_of(manifest):
+    return {field["variable"]: field["config"]["default"] for field in manifest["userconfigurationconfig"]}
+
+
+def test_first_wiki_is_the_caves_of_qud_wiki(manifest):
+    defaults = defaults_of(manifest)
+    assert defaults["keyword_1"] == "qud" and len(defaults["keyword_1"]) >= 3, "the first keyword should default to qud"
+    assert defaults["api_1"] == "https://wiki.cavesofqud.com/api.php", "the first endpoint should default to the Caves of Qud wiki"
+
+
+@pytest.mark.parametrize("slot", range(2, build.WIKI_SLOTS + 1))
+def test_other_wikis_start_empty(manifest, slot):
+    defaults = defaults_of(manifest)
+    assert defaults[f"keyword_{slot}"] == "" and defaults[f"api_{slot}"] == "", f"wiki {slot} should be empty until the user fills it in"
+
+
+def test_there_is_room_for_several_wikis():
+    assert build.WIKI_SLOTS >= 4, "the configuration should offer room for several wikis"
 
 
 def test_user_configuration_feeds_every_workflow_variable_the_window_reads(manifest):
     configured = {field["variable"] for field in manifest["userconfigurationconfig"]}
-    set_by_bar_rows = set(bar.match_item(Page("Joppa"), "jo", sites.QUD)["variables"])
+    set_by_bar_rows = set(bar.match_item(Page("Joppa"), "jo", sites.QUD, "https://wiki.example/api.php")["variables"])
     wanted = {name for name, source in UI["variablesconfig"].items() if source["src"] == "variable"}
     assert wanted <= configured | set_by_bar_rows, "every workflow variable the window imports should come from User Configuration or a Script Filter row"
 
@@ -86,20 +101,37 @@ def objects_of(manifest, kind):
     return [item for item in manifest["objects"] if item["type"].endswith(kind)]
 
 
-def test_script_filter_runs_the_filter_command_live(manifest):
-    (script_filter,) = objects_of(manifest, "scriptfilter")
-    config = script_filter["config"]
-    assert config["script"] == './qud.alfredui/scripts/qud filter "${1}"', "the Script Filter should run the launcher's filter command"
-    assert config["keyword"] == "{var:keyword}", "the Script Filter should use the configured keyword"
+SLOTS = range(1, build.WIKI_SLOTS + 1)
+
+
+def filter_for(manifest, slot):
+    (found,) = [item for item in objects_of(manifest, "scriptfilter") if item["config"]["keyword"] == f"{{var:keyword_{slot}}}"]
+    return found
+
+
+def test_each_wiki_has_its_own_script_filter(manifest):
+    assert len(objects_of(manifest, "scriptfilter")) == build.WIKI_SLOTS, "there should be one Script Filter per configurable wiki"
+
+
+@pytest.mark.parametrize("slot", SLOTS)
+def test_script_filter_passes_its_wikis_endpoint_to_the_filter_command(manifest, slot):
+    config = filter_for(manifest, slot)["config"]
+    assert config["script"] == f'./qud.alfredui/scripts/qud filter "${{1}}" "${{api_{slot}}}"', "the Script Filter should pass the typed text and its own endpoint"
     assert config["alfredfiltersresults"] is False, "the script, not Alfred, should rank the rows"
     assert config["argumenttype"] == 1, "the argument should be optional so that the bare keyword works"
     assert config["scriptargtype"] == 1, "the typed text should arrive as an argument"
 
 
-def test_return_opens_the_window_and_command_return_opens_the_browser(manifest):
-    (script_filter,) = objects_of(manifest, "scriptfilter")
+@pytest.mark.parametrize("slot", SLOTS)
+def test_return_opens_the_window_and_command_return_opens_the_browser(manifest, slot):
     (window,) = objects_of(manifest, "alfredui")
     (browser,) = objects_of(manifest, "openurl")
-    routes = {link["modifiers"]: link["destinationuid"] for link in manifest["connections"][script_filter["uid"]]}
+    routes = {link["modifiers"]: link["destinationuid"] for link in manifest["connections"][filter_for(manifest, slot)["uid"]]}
     assert routes == {0: window["uid"], build.COMMAND_KEY: browser["uid"]}, "↩ should open the window and ⌘↩ the browser"
     assert browser["config"]["url"] == "{query}", "the browser object should open the address it is given"
+
+
+def test_object_ids_do_not_change_between_builds():
+    first = [item["uid"] for item in build.manifest()["objects"]]
+    second = [item["uid"] for item in build.manifest()["objects"]]
+    assert first == second, "object ids should be the same on every build so that upgrades replace objects in place"

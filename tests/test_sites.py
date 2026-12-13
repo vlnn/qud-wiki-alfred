@@ -115,3 +115,19 @@ def test_is_external_spots_other_sites(site, href, expected):
 )
 def test_described_reads_site_information_with_sensible_fallbacks(api_url, general, expected):
     assert sites.described(api_url, general) == expected, f"described({api_url!r}, {general}) should be {expected}"
+
+
+@pytest.mark.parametrize(
+    "typed, expected",
+    [
+        ("https://balatrowiki.org/api.php", "https://balatrowiki.org/api.php"),
+        ("  https://balatrowiki.org/api.php ", "https://balatrowiki.org/api.php"),
+        ("https://wiki.example/w/api.php", "https://wiki.example/w/api.php"),
+        ("https://balatrowiki.org", "https://balatrowiki.org/api.php"),
+        ("https://balatrowiki.org/", "https://balatrowiki.org/api.php"),
+        ("", ""),
+        ("   ", ""),
+    ],
+)
+def test_api_endpoint_accepts_a_site_address_too(typed, expected):
+    assert sites.api_endpoint(typed) == expected, f"api_endpoint({typed!r}) should be {expected!r}"

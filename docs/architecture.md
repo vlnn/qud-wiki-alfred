@@ -1,13 +1,20 @@
 # Architecture
 
-The workflow has three objects. A Script Filter lists matching pages in Alfred's bar as you
-type. `↩` on a row passes the typed text, and the picked title as the workflow variable
-`picked`, to an Alfred UI object that opens `workflow/qud.alfredui`. `⌘↩` passes the page
-address to an Open URL object instead.
+The workflow has one Script Filter per configurable wiki (six by default), an Alfred UI object
+and an Open URL object. Script Filter *n* uses the keyword in `keyword_n` and lists matching
+pages of the wiki at `api_n` as you type; a row with an empty keyword is never triggered.
+`↩` on a result passes the typed text to the Alfred UI object, which opens
+`workflow/qud.alfredui`, together with two workflow variables: `picked`, the chosen title, and
+`wiki_api`, the endpoint of the wiki the row came from. `⌘↩` passes the page address to the
+Open URL object instead.
+
+`build.py` generates these objects and the matching configuration rows from `WIKI_SLOTS`.
+Alfred has no way to create keywords from a list at run time, which is why the number of rows
+is fixed at build time.
 
 The Script Filter and the window run the same launcher, so both rank pages with the same code:
-`scripts/qud filter <text>` prints Script Filter rows, and every other command prints an
-action for the window.
+`scripts/qud filter <text> <endpoint>` prints Script Filter rows, and every other command
+prints an action for the window. The window learns which wiki to read from `wiki_api`.
 
 ## The loop
 
